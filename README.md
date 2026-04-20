@@ -299,20 +299,151 @@ Good solution: Split deliveries among 3 drones, minimizing total flight distance
 
 #### How Our VRP Solver Works:
 
-**Phase 1: Build Cost Matrix**
+**Phase 1: Build the Cost Matrix (The Most Important Step!)**
 
-First, we compute the A*-safe distance between EVERY pair of locations:
+Before OR-Tools can optimize anything, it needs to know: **"How far is it from every location to every other location?"**
+
+This information is stored in a **cost matrix** — a table where each cell `C[i][j]` holds the distance from location `i` to location `j`.
+
+> ⚠️ **Critical:** We do NOT use straight-line (Haversine) distances! We use **A\*-safe distances** — the actual path length AROUND all obstacles. This is what makes our system unique.
+
+**Let's walk through a complete example:**
+
+Suppose we have:
+- **WH** = Warehouse at (26.920°N, 75.780°E)
+- **D1** = Drop 1 at (26.880°N, 75.790°E) — a pharmacy
+- **D2** = Drop 2 at (26.850°N, 75.810°E) — a hospital delivery
+- **D3** = Drop 3 at (26.900°N, 75.850°E) — a home delivery
+
+That's **4 locations total** (1 warehouse + 3 drops).
+
+**Step 1: How many A\* runs do we need?**
+
+We need the distance between every PAIR of locations. The formula is:
 ```
-        WH      D1      D2      D3      D4      D5      D6
-WH    0.00    8.20   12.10    5.70    9.30    7.80   11.50
-D1    8.20    0.00    6.40   11.30    ...
-D2   12.10    6.40    0.00    9.80    ...
-...
+Number of pairs = C(N, 2) = N! / (2! × (N-2)!) = 4! / (2! × 2!) = 6 pairs
 ```
 
-For 7 locations (1 warehouse + 6 drops), we need C(7,2) = **21 A\* computations**.
+The 6 pairs are: (WH→D1), (WH→D2), (WH→D3), (D1→D2), (D1→D3), (D2→D3)
 
-⚠️ These are NOT straight-line distances — they are SAFE distances that account for obstacles!
+**Step 2: Run A\* for each pair**
+
+For each pair, we run the A* pathfinder from Step 5. Here's what happens:
+
+```
+Pair 1: WH → D1
+  - Straight-line distance (Haversine): 4.53 km
+  - A* finds a path that goes AROUND a Red zone (airport)
+  - A*-safe distance: 5.70 km (1.26× longer — but safe!)
+
+Pair 2: WH → D2  
+  - Straight-line distance: 8.31 km
+  - A* avoids 3 building clusters + a Yellow zone
+  - A*-safe distance: 9.80 km
+
+Pair 3: WH → D3
+  - Straight-line distance: 7.12 km
+  - Direct path is mostly clear, only minor detour
+  - A*-safe distance: 7.50 km
+
+Pair 4: D1 → D2
+  - Straight-line distance: 3.80 km
+  - Path goes through dense buildings
+  - A*-safe distance: 6.40 km (1.68× — lots of detour!)
+
+Pair 5: D1 → D3
+  - Straight-line distance: 6.20 km
+  - A*-safe distance: 8.20 km
+
+Pair 6: D2 → D3
+  - Straight-line distance: 5.10 km
+  - A*-safe distance: 6.30 km
+```
+
+**Step 3: Fill the Cost Matrix**
+
+Now we arrange these distances into a symmetric table (C[i][j] = C[j][i] because the path is the same in both directions):
+
+```
+COST MATRIX (all values in km):
+
+              WH       D1       D2       D3
+  WH      0.00     5.70     9.80     7.50
+  D1      5.70     0.00     6.40     8.20
+  D2      9.80     6.40     0.00     6.30
+  D3      7.50     8.20     6.30     0.00
+         ─────────────────────────────────
+         ↑ Always 0 on diagonal (distance to yourself = 0)
+```
+
+**Why is it symmetric?** Because `C[WH][D1] = C[D1][WH] = 5.70 km`. The safe path from warehouse to Drop 1 is the same length as Drop 1 back to warehouse (just reversed).
+
+**Step 4: Compare with straight-line distances**
+
+```
+HAVERSINE (straight-line) vs A*-SAFE distances:
+
+              WH→D1    WH→D2    WH→D3    D1→D2    D1→D3    D2→D3
+Haversine:    4.53     8.31     7.12     3.80     6.20     5.10  km
+A*-Safe:      5.70     9.80     7.50     6.40     8.20     6.30  km
+Detour:       1.26×    1.18×    1.05×    1.68×    1.32×    1.24×
+```
+
+Notice how D1→D2 has the HIGHEST detour (1.68×) because the direct path goes through a dense building cluster. Meanwhile WH→D3 has almost no detour (1.05×) because the path is mostly clear.
+
+**Step 5: Pass to OR-Tools**
+
+OR-Tools receives this 4×4 matrix and uses it to decide the optimal assignment:
+
+```python
+# OR-Tools reads the cost matrix like this:
+# "If I send Drone 1 from WH to D1, it costs 5.70 km"
+# "If Drone 1 then goes from D1 to D2, it costs 6.40 km more"
+# "Total for route WH→D1→D2→WH = 5.70 + 6.40 + 9.80 = 21.90 km"
+
+# OR-Tools tries ALL possible assignments and finds:
+# BEST: Drone 1: WH→D1→D3→WH (5.70+8.20+7.50 = 21.40 km)
+#       Drone 2: WH→D2→WH     (9.80+9.80      = 19.60 km)
+#       TOTAL:                                   = 41.00 km  ← MINIMUM!
+```
+
+**Here is the actual code that builds the cost matrix** (from `step7_fleet_optimizer.py`):
+
+```python
+def build_cost_matrix(locations, permitted_yellow, ...):
+    n = len(locations)                      # 4 locations
+    cost_matrix = np.zeros((n, n))          # 4x4 empty matrix
+    
+    # Build obstacle map ONCE (shared for all A* runs)
+    obs_map = ObstacleMap(MASTER_MAP_FILE, permitted_yellow, ...)
+    pathfinder = AStarPathfinder(obs_map)
+    
+    for i in range(n):                      # 0, 1, 2, 3
+        for j in range(i + 1, n):           # Only upper triangle (avoid duplicates)
+            lat1, lon1 = locations[i]
+            lat2, lon2 = locations[j]
+            
+            # Run A* — this is where the SAFE distance is computed!
+            result = pathfinder.find_path(lon1, lat1, lon2, lat2)
+            
+            if result["status"] == "SUCCESS":
+                dist_km = result["metrics"]["path_distance_km"]
+                cost_matrix[i][j] = dist_km      # WH→D1 = 5.70
+                cost_matrix[j][i] = dist_km      # D1→WH = 5.70 (symmetric!)
+            else:
+                cost_matrix[i][j] = 99999        # No path found → very high cost
+                cost_matrix[j][i] = 99999        # OR-Tools will avoid this pair
+    
+    return cost_matrix
+```
+
+**Key takeaways about the Cost Matrix:**
+- 📐 It's always **N×N** where N = total locations (warehouse + drops)
+- 🔄 It's always **symmetric** (`C[i][j] = C[j][i]`)
+- 0️⃣ Diagonal is always **zero** (`C[i][i] = 0`)
+- 🛡️ All distances are **A\*-safe** (obstacles avoided)
+- 📏 Safe distances are always **≥ Haversine** (straight-line never possible in real world)
+- ⏱️ For N=7: needs 21 A* runs. For N=10: needs 45 A* runs.
 
 **Phase 2: Solve with Google OR-Tools**
 
