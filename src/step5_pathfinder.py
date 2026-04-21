@@ -1,11 +1,13 @@
 """
 ============================================================
-Step 5: A* Pathfinding Engine
+Step 5: Pathfinding Engine (Multi-Algorithm)
 ============================================================
 The core navigation brain for the drone delivery system.
 
 Features:
   - A* algorithm with Haversine heuristic (great-circle distance)
+  - Best-First Search (Greedy) — fastest, may not find optimal path
+  - Dijkstra's Algorithm — guaranteed shortest path, no heuristic
   - Grid-based navigation over the 20x20 km area
   - Collision detection against master map (buildings + zones)
   - Path smoothing (string-pulling) for straight flight vectors
@@ -22,6 +24,7 @@ import sys
 import json
 import math
 import heapq
+from collections import deque
 import time
 import warnings
 import numpy as np
@@ -497,6 +500,475 @@ class AStarPathfinder:
 
 
 # ──────────────────────────────────────────────
+# BEST-FIRST SEARCH PATHFINDER
+# ──────────────────────────────────────────────
+
+class BestFirstPathfinder(AStarPathfinder):
+    """
+    Greedy Best-First Search pathfinder for drone navigation.
+
+    Uses ONLY the heuristic (h-score) to guide search — ignores
+    actual path cost (g-score). This makes it very fast but the
+    resulting path may NOT be the shortest.
+    """
+
+    def find_path(self, start_lon, start_lat, end_lon, end_lat):
+        """
+        Find path using Greedy Best-First Search.
+        Fast but may produce suboptimal routes.
+        """
+        start_col, start_row = coord_to_grid(start_lon, start_lat)
+        end_col, end_row = coord_to_grid(end_lon, end_lat)
+
+        print(f"\n  Best-First Search Pathfinding:")
+        print(f"    Start: ({start_lat:.6f}, {start_lon:.6f}) -> Grid({start_col}, {start_row})")
+        print(f"    End:   ({end_lat:.6f}, {end_lon:.6f}) -> Grid({end_col}, {end_row})")
+
+        if self.obs_map.is_blocked(start_col, start_row):
+            start_col, start_row = self._find_nearest_free(start_col, start_row)
+            if start_col is None:
+                return {"status": "BLOCKED", "error": "Start position is blocked", "path": []}
+
+        if self.obs_map.is_blocked(end_col, end_row):
+            end_col, end_row = self._find_nearest_free(end_col, end_row)
+            if end_col is None:
+                return {"status": "BLOCKED", "error": "End position is blocked", "path": []}
+
+        direct_dist = haversine(start_lat, start_lon, end_lat, end_lon)
+        print(f"    Direct distance: {direct_dist:.0f}m ({direct_dist/1000:.2f}km)")
+
+        start_time = time.time()
+        path_grid = self._best_first(start_col, start_row, end_col, end_row)
+        elapsed = time.time() - start_time
+
+        if path_grid is None:
+            print(f"    [FAILED] No path found! ({elapsed:.2f}s)")
+            return {"status": "NO_PATH", "error": "No path found between points", "path": []}
+
+        print(f"    [OK] Raw path found: {len(path_grid)} waypoints ({elapsed:.2f}s)")
+
+        path_coords = [(grid_to_coord(c, r)) for c, r in path_grid]
+        smoothed = self._smooth_path(path_coords)
+        print(f"    Smoothed path: {len(smoothed)} waypoints")
+
+        total_dist = self._calculate_path_distance(smoothed)
+        _speed = getattr(self, '_drone_speed', DRONE_SPEED_KMH)
+        travel_time = (total_dist / 1000) / _speed * 60
+
+        print(f"    Path distance: {total_dist:.0f}m ({total_dist/1000:.2f}km)")
+        print(f"    Travel time: {travel_time:.1f} min")
+        print(f"    Detour ratio: {total_dist/direct_dist:.2f}x")
+
+        return {
+            "status": "SUCCESS",
+            "path": smoothed,
+            "raw_path": path_coords,
+            "metrics": {
+                "direct_distance_m": round(direct_dist, 1),
+                "path_distance_m": round(total_dist, 1),
+                "direct_distance_km": round(direct_dist / 1000, 3),
+                "path_distance_km": round(total_dist / 1000, 3),
+                "travel_time_min": round(travel_time, 1),
+                "travel_time_sec": round(travel_time * 60, 0),
+                "waypoints": len(smoothed),
+                "raw_waypoints": len(path_coords),
+                "detour_ratio": round(total_dist / direct_dist, 2),
+                "drone_speed_kmh": _speed,
+                "drone_altitude_m": getattr(self, '_drone_altitude', DRONE_CRUISE_ALT),
+                "safety_margin_m": getattr(self, '_safety_margin', DRONE_SAFETY_MARGIN),
+                "grid_resolution_m": round(GRID_STEP_LON * 99855, 0),
+                "computation_time_s": round(elapsed, 3),
+                "algorithm": "Best-First Search",
+            },
+        }
+
+    def _best_first(self, start_col, start_row, end_col, end_row):
+        """
+        Core Greedy Best-First Search — priority = heuristic only (h).
+        Does NOT track g-score: fast but may miss shortest path.
+        """
+        counter = 0
+        # Priority queue: (h_score, counter, col, row)
+        open_set = [(0, counter, start_col, start_row)]
+        came_from = {}
+        visited = set()
+
+        while open_set:
+            _, _, curr_col, curr_row = heapq.heappop(open_set)
+
+            if (curr_col, curr_row) in visited:
+                continue
+            visited.add((curr_col, curr_row))
+
+            if curr_col == end_col and curr_row == end_row:
+                return self._reconstruct_path(came_from, end_col, end_row)
+
+            for dx, dy in DIRECTIONS:
+                next_col = curr_col + dx
+                next_row = curr_row + dy
+
+                if self.obs_map.is_blocked(next_col, next_row):
+                    continue
+                if (next_col, next_row) in visited:
+                    continue
+
+                if (next_col, next_row) not in came_from:
+                    came_from[(next_col, next_row)] = (curr_col, curr_row)
+
+                h = self._heuristic(next_col, next_row, end_col, end_row)
+                counter += 1
+                heapq.heappush(open_set, (h, counter, next_col, next_row))
+
+        return None
+
+
+# ──────────────────────────────────────────────
+# DIJKSTRA'S PATHFINDER
+# ──────────────────────────────────────────────
+
+class DijkstraPathfinder(AStarPathfinder):
+    """
+    Dijkstra's Algorithm pathfinder for drone navigation.
+
+    Uses NO heuristic — explores nodes based purely on actual
+    accumulated cost (g-score). Guarantees the shortest path
+    but is slower than A* because it explores more cells.
+    """
+
+    def find_path(self, start_lon, start_lat, end_lon, end_lat):
+        """
+        Find shortest path using Dijkstra's algorithm.
+        Guaranteed optimal, but slower than A*.
+        """
+        start_col, start_row = coord_to_grid(start_lon, start_lat)
+        end_col, end_row = coord_to_grid(end_lon, end_lat)
+
+        print(f"\n  Dijkstra's Pathfinding:")
+        print(f"    Start: ({start_lat:.6f}, {start_lon:.6f}) -> Grid({start_col}, {start_row})")
+        print(f"    End:   ({end_lat:.6f}, {end_lon:.6f}) -> Grid({end_col}, {end_row})")
+
+        if self.obs_map.is_blocked(start_col, start_row):
+            start_col, start_row = self._find_nearest_free(start_col, start_row)
+            if start_col is None:
+                return {"status": "BLOCKED", "error": "Start position is blocked", "path": []}
+
+        if self.obs_map.is_blocked(end_col, end_row):
+            end_col, end_row = self._find_nearest_free(end_col, end_row)
+            if end_col is None:
+                return {"status": "BLOCKED", "error": "End position is blocked", "path": []}
+
+        direct_dist = haversine(start_lat, start_lon, end_lat, end_lon)
+        print(f"    Direct distance: {direct_dist:.0f}m ({direct_dist/1000:.2f}km)")
+
+        start_time = time.time()
+        path_grid = self._dijkstra(start_col, start_row, end_col, end_row)
+        elapsed = time.time() - start_time
+
+        if path_grid is None:
+            print(f"    [FAILED] No path found! ({elapsed:.2f}s)")
+            return {"status": "NO_PATH", "error": "No path found between points", "path": []}
+
+        print(f"    [OK] Raw path found: {len(path_grid)} waypoints ({elapsed:.2f}s)")
+
+        path_coords = [(grid_to_coord(c, r)) for c, r in path_grid]
+        smoothed = self._smooth_path(path_coords)
+        print(f"    Smoothed path: {len(smoothed)} waypoints")
+
+        total_dist = self._calculate_path_distance(smoothed)
+        _speed = getattr(self, '_drone_speed', DRONE_SPEED_KMH)
+        travel_time = (total_dist / 1000) / _speed * 60
+
+        print(f"    Path distance: {total_dist:.0f}m ({total_dist/1000:.2f}km)")
+        print(f"    Travel time: {travel_time:.1f} min")
+        print(f"    Detour ratio: {total_dist/direct_dist:.2f}x")
+
+        return {
+            "status": "SUCCESS",
+            "path": smoothed,
+            "raw_path": path_coords,
+            "metrics": {
+                "direct_distance_m": round(direct_dist, 1),
+                "path_distance_m": round(total_dist, 1),
+                "direct_distance_km": round(direct_dist / 1000, 3),
+                "path_distance_km": round(total_dist / 1000, 3),
+                "travel_time_min": round(travel_time, 1),
+                "travel_time_sec": round(travel_time * 60, 0),
+                "waypoints": len(smoothed),
+                "raw_waypoints": len(path_coords),
+                "detour_ratio": round(total_dist / direct_dist, 2),
+                "drone_speed_kmh": _speed,
+                "drone_altitude_m": getattr(self, '_drone_altitude', DRONE_CRUISE_ALT),
+                "safety_margin_m": getattr(self, '_safety_margin', DRONE_SAFETY_MARGIN),
+                "grid_resolution_m": round(GRID_STEP_LON * 99855, 0),
+                "computation_time_s": round(elapsed, 3),
+                "algorithm": "Dijkstra's",
+            },
+        }
+
+    def _dijkstra(self, start_col, start_row, end_col, end_row):
+        """
+        Core Dijkstra's algorithm — priority = actual cost only (g), no heuristic.
+        Explores uniformly — guarantees shortest path.
+        """
+        counter = 0
+        # Priority queue: (g_score, counter, col, row)
+        open_set = [(0, counter, start_col, start_row)]
+        came_from = {}
+        g_score = {(start_col, start_row): 0}
+
+        while open_set:
+            curr_g, _, curr_col, curr_row = heapq.heappop(open_set)
+
+            if curr_col == end_col and curr_row == end_row:
+                return self._reconstruct_path(came_from, end_col, end_row)
+
+            # Skip stale entries
+            if curr_g > g_score.get((curr_col, curr_row), float('inf')):
+                continue
+
+            for dx, dy in DIRECTIONS:
+                next_col = curr_col + dx
+                next_row = curr_row + dy
+
+                if self.obs_map.is_blocked(next_col, next_row):
+                    continue
+
+                move_cost = DIAG_COST if (dx != 0 and dy != 0) else 1.0
+                new_g = curr_g + move_cost
+
+                if new_g < g_score.get((next_col, next_row), float('inf')):
+                    g_score[(next_col, next_row)] = new_g
+                    came_from[(next_col, next_row)] = (curr_col, curr_row)
+                    counter += 1
+                    heapq.heappush(open_set, (new_g, counter, next_col, next_row))
+
+        return None
+
+
+# ──────────────────────────────────────────────
+# BFS PATHFINDER
+# ──────────────────────────────────────────────
+
+class BFSPathfinder(AStarPathfinder):
+    """
+    Breadth-First Search (BFS) pathfinder for drone navigation.
+
+    Explores all neighbours level by level (FIFO queue).
+    Guarantees the path with the FEWEST STEPS (waypoints),
+    but does NOT minimise total distance like Dijkstra's.
+    Slower than Best-First but always complete.
+    """
+
+    def find_path(self, start_lon, start_lat, end_lon, end_lat):
+        """Find path using BFS — fewest hops guaranteed."""
+        start_col, start_row = coord_to_grid(start_lon, start_lat)
+        end_col, end_row = coord_to_grid(end_lon, end_lat)
+
+        print(f"\n  BFS Pathfinding:")
+        print(f"    Start: ({start_lat:.6f}, {start_lon:.6f}) -> Grid({start_col}, {start_row})")
+        print(f"    End:   ({end_lat:.6f}, {end_lon:.6f}) -> Grid({end_col}, {end_row})")
+
+        if self.obs_map.is_blocked(start_col, start_row):
+            start_col, start_row = self._find_nearest_free(start_col, start_row)
+            if start_col is None:
+                return {"status": "BLOCKED", "error": "Start position is blocked", "path": []}
+
+        if self.obs_map.is_blocked(end_col, end_row):
+            end_col, end_row = self._find_nearest_free(end_col, end_row)
+            if end_col is None:
+                return {"status": "BLOCKED", "error": "End position is blocked", "path": []}
+
+        direct_dist = haversine(start_lat, start_lon, end_lat, end_lon)
+        print(f"    Direct distance: {direct_dist:.0f}m ({direct_dist/1000:.2f}km)")
+
+        start_time = time.time()
+        path_grid = self._bfs(start_col, start_row, end_col, end_row)
+        elapsed = time.time() - start_time
+
+        if path_grid is None:
+            print(f"    [FAILED] No path found! ({elapsed:.2f}s)")
+            return {"status": "NO_PATH", "error": "No path found between points", "path": []}
+
+        print(f"    [OK] Raw path found: {len(path_grid)} waypoints ({elapsed:.2f}s)")
+
+        path_coords = [grid_to_coord(c, r) for c, r in path_grid]
+        smoothed = self._smooth_path(path_coords)
+        print(f"    Smoothed path: {len(smoothed)} waypoints")
+
+        total_dist = self._calculate_path_distance(smoothed)
+        _speed = getattr(self, '_drone_speed', DRONE_SPEED_KMH)
+        travel_time = (total_dist / 1000) / _speed * 60
+
+        print(f"    Path distance: {total_dist:.0f}m ({total_dist/1000:.2f}km)")
+        print(f"    Travel time: {travel_time:.1f} min")
+        print(f"    Detour ratio: {total_dist/direct_dist:.2f}x")
+
+        return {
+            "status": "SUCCESS",
+            "path": smoothed,
+            "raw_path": path_coords,
+            "metrics": {
+                "direct_distance_m": round(direct_dist, 1),
+                "path_distance_m": round(total_dist, 1),
+                "direct_distance_km": round(direct_dist / 1000, 3),
+                "path_distance_km": round(total_dist / 1000, 3),
+                "travel_time_min": round(travel_time, 1),
+                "travel_time_sec": round(travel_time * 60, 0),
+                "waypoints": len(smoothed),
+                "raw_waypoints": len(path_coords),
+                "detour_ratio": round(total_dist / direct_dist, 2),
+                "drone_speed_kmh": _speed,
+                "drone_altitude_m": getattr(self, '_drone_altitude', DRONE_CRUISE_ALT),
+                "safety_margin_m": getattr(self, '_safety_margin', DRONE_SAFETY_MARGIN),
+                "grid_resolution_m": round(GRID_STEP_LON * 99855, 0),
+                "computation_time_s": round(elapsed, 3),
+                "algorithm": "BFS",
+            },
+        }
+
+    def _bfs(self, start_col, start_row, end_col, end_row):
+        """
+        Core BFS — FIFO queue, explores level by level.
+        Guaranteed fewest steps (hops) to goal.
+        """
+        queue = deque([(start_col, start_row)])
+        visited = {(start_col, start_row)}   # separate visited set
+        came_from = {}                        # start node NOT stored here
+
+        while queue:
+            curr_col, curr_row = queue.popleft()  # FIFO
+
+            if curr_col == end_col and curr_row == end_row:
+                return self._reconstruct_path(came_from, end_col, end_row)
+
+            for dx, dy in DIRECTIONS:
+                next_col = curr_col + dx
+                next_row = curr_row + dy
+
+                if self.obs_map.is_blocked(next_col, next_row):
+                    continue
+                if (next_col, next_row) in visited:
+                    continue
+
+                visited.add((next_col, next_row))
+                came_from[(next_col, next_row)] = (curr_col, curr_row)
+                queue.append((next_col, next_row))
+
+        return None
+
+
+# ──────────────────────────────────────────────
+# DFS PATHFINDER
+# ──────────────────────────────────────────────
+
+class DFSPathfinder(AStarPathfinder):
+    """
+    Depth-First Search (DFS) pathfinder for drone navigation.
+
+    Explores as deep as possible along each branch before
+    backtracking (LIFO stack). Very fast discovery but often
+    produces a long, winding path — NOT optimal.
+    Useful mainly for comparison / educational purposes.
+    """
+
+    def find_path(self, start_lon, start_lat, end_lon, end_lat):
+        """Find path using DFS — fast but winding route."""
+        start_col, start_row = coord_to_grid(start_lon, start_lat)
+        end_col, end_row = coord_to_grid(end_lon, end_lat)
+
+        print(f"\n  DFS Pathfinding:")
+        print(f"    Start: ({start_lat:.6f}, {start_lon:.6f}) -> Grid({start_col}, {start_row})")
+        print(f"    End:   ({end_lat:.6f}, {end_lon:.6f}) -> Grid({end_col}, {end_row})")
+
+        if self.obs_map.is_blocked(start_col, start_row):
+            start_col, start_row = self._find_nearest_free(start_col, start_row)
+            if start_col is None:
+                return {"status": "BLOCKED", "error": "Start position is blocked", "path": []}
+
+        if self.obs_map.is_blocked(end_col, end_row):
+            end_col, end_row = self._find_nearest_free(end_col, end_row)
+            if end_col is None:
+                return {"status": "BLOCKED", "error": "End position is blocked", "path": []}
+
+        direct_dist = haversine(start_lat, start_lon, end_lat, end_lon)
+        print(f"    Direct distance: {direct_dist:.0f}m ({direct_dist/1000:.2f}km)")
+
+        start_time = time.time()
+        path_grid = self._dfs(start_col, start_row, end_col, end_row)
+        elapsed = time.time() - start_time
+
+        if path_grid is None:
+            print(f"    [FAILED] No path found! ({elapsed:.2f}s)")
+            return {"status": "NO_PATH", "error": "No path found between points", "path": []}
+
+        print(f"    [OK] Raw path found: {len(path_grid)} waypoints ({elapsed:.2f}s)")
+
+        path_coords = [grid_to_coord(c, r) for c, r in path_grid]
+        smoothed = self._smooth_path(path_coords)
+        print(f"    Smoothed path: {len(smoothed)} waypoints")
+
+        total_dist = self._calculate_path_distance(smoothed)
+        _speed = getattr(self, '_drone_speed', DRONE_SPEED_KMH)
+        travel_time = (total_dist / 1000) / _speed * 60
+
+        print(f"    Path distance: {total_dist:.0f}m ({total_dist/1000:.2f}km)")
+        print(f"    Travel time: {travel_time:.1f} min")
+        print(f"    Detour ratio: {total_dist/direct_dist:.2f}x")
+
+        return {
+            "status": "SUCCESS",
+            "path": smoothed,
+            "raw_path": path_coords,
+            "metrics": {
+                "direct_distance_m": round(direct_dist, 1),
+                "path_distance_m": round(total_dist, 1),
+                "direct_distance_km": round(direct_dist / 1000, 3),
+                "path_distance_km": round(total_dist / 1000, 3),
+                "travel_time_min": round(travel_time, 1),
+                "travel_time_sec": round(travel_time * 60, 0),
+                "waypoints": len(smoothed),
+                "raw_waypoints": len(path_coords),
+                "detour_ratio": round(total_dist / direct_dist, 2),
+                "drone_speed_kmh": _speed,
+                "drone_altitude_m": getattr(self, '_drone_altitude', DRONE_CRUISE_ALT),
+                "safety_margin_m": getattr(self, '_safety_margin', DRONE_SAFETY_MARGIN),
+                "grid_resolution_m": round(GRID_STEP_LON * 99855, 0),
+                "computation_time_s": round(elapsed, 3),
+                "algorithm": "DFS",
+            },
+        }
+
+    def _dfs(self, start_col, start_row, end_col, end_row):
+        """
+        Core iterative DFS — LIFO stack.
+        """
+        stack = [(start_col, start_row)]
+        visited = {(start_col, start_row)}   # separate visited set
+        came_from = {}                        # start node NOT stored here
+
+        while stack:
+            curr_col, curr_row = stack.pop()   # LIFO
+
+            if curr_col == end_col and curr_row == end_row:
+                return self._reconstruct_path(came_from, end_col, end_row)
+
+            for dx, dy in reversed(DIRECTIONS):
+                next_col = curr_col + dx
+                next_row = curr_row + dy
+
+                if self.obs_map.is_blocked(next_col, next_row):
+                    continue
+                if (next_col, next_row) in visited:
+                    continue
+
+                visited.add((next_col, next_row))
+                came_from[(next_col, next_row)] = (curr_col, curr_row)
+                stack.append((next_col, next_row))
+
+        return None
+
+
+# ──────────────────────────────────────────────
 # ZONE COMPLIANCE CHECK
 # ──────────────────────────────────────────────
 
@@ -605,13 +1077,24 @@ def save_path_geojson(path_coords, output_path):
 # PUBLIC API (used by dashboard)
 # ──────────────────────────────────────────────
 
+# Algorithm name -> class mapping
+ALGORITHM_MAP = {
+    "A*": AStarPathfinder,
+    "Best-First Search": BestFirstPathfinder,
+    "Dijkstra's": DijkstraPathfinder,
+    "BFS": BFSPathfinder,
+    "DFS": DFSPathfinder,
+}
+
+
 def compute_path(start_lat, start_lon, end_lat, end_lon,
                  permitted_yellow_zones=None,
                  master_map_path=None,
                  drone_altitude=None,
                  drone_speed=None,
                  safety_margin=None,
-                 building_buffer=None):
+                 building_buffer=None,
+                 algorithm="A*"):
     """
     Main API function — compute optimal drone path.
 
@@ -628,6 +1111,10 @@ def compute_path(start_lat, start_lon, end_lat, end_lon,
     Returns:
         dict with path, metrics, compliance info
     """
+    # Validate algorithm choice
+    if algorithm not in ALGORITHM_MAP:
+        raise ValueError(f"Unknown algorithm '{algorithm}'. Choose from: {list(ALGORITHM_MAP.keys())}")
+
     if master_map_path is None:
         master_map_path = MASTER_MAP_FILE
 
@@ -642,6 +1129,7 @@ def compute_path(start_lat, start_lon, end_lat, end_lon,
     print(f"{'='*60}")
     print(f"  Pickup:  ({start_lat:.6f}, {start_lon:.6f})")
     print(f"  Drop:    ({end_lat:.6f}, {end_lon:.6f})")
+    print(f"  Algorithm:      {algorithm}")
     print(f"  Drone Altitude: {altitude}m | Speed: {speed} km/h | Safety: {margin}m | Buffer: {buffer}m")
     print(f"  Permitted Yellow Zones: {len(permitted)}")
     if permitted:
@@ -655,13 +1143,18 @@ def compute_path(start_lat, start_lon, end_lat, end_lon,
                           drone_altitude=altitude, safety_margin=margin,
                           building_buffer=buffer)
 
-    # 2. Run A* pathfinder
-    print(f"\n  [2/4] Running A* pathfinder...")
-    pathfinder = AStarPathfinder(obs_map)
+    # 2. Run selected pathfinder
+    PathfinderClass = ALGORITHM_MAP[algorithm]
+    print(f"\n  [2/4] Running {algorithm} pathfinder...")
+    pathfinder = PathfinderClass(obs_map)
     pathfinder._drone_speed = speed
     pathfinder._drone_altitude = altitude
     pathfinder._safety_margin = margin
     result = pathfinder.find_path(start_lon, start_lat, end_lon, end_lat)
+
+    # Tag the result with algorithm name
+    if result.get("metrics"):
+        result["metrics"].setdefault("algorithm", algorithm)
 
     if result["status"] != "SUCCESS":
         print(f"\n  [FAILED] {result.get('error', 'Unknown error')}")

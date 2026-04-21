@@ -21,6 +21,7 @@ import sys
 import json
 import time
 import warnings
+import io
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -29,6 +30,11 @@ import folium
 from streamlit_folium import st_folium
 import geopandas as gpd
 from shapely.geometry import shape, Polygon
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import matplotlib.patches as mpatches
+from matplotlib.lines import Line2D
 
 warnings.filterwarnings("ignore")
 
@@ -38,7 +44,7 @@ warnings.filterwarnings("ignore")
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE_DIR, "src"))
 
-from step5_pathfinder import compute_path
+from step5_pathfinder import compute_path, ALGORITHM_MAP
 
 DATA_DIR = os.path.join(BASE_DIR, "data")
 OUTPUT_DIR = os.path.join(BASE_DIR, "output")
@@ -509,6 +515,147 @@ def create_3d_map(red_zones, yellow_zones, buildings, path=None,
 
 
 # ──────────────────────────────────────────────
+# STATIC PNG GENERATOR
+# ──────────────────────────────────────────────
+
+def generate_path_image(red_zones, yellow_zones, path_coords=None,
+                        pickup=None, drop=None, permitted_ids=None,
+                        algorithm="A*", metrics=None):
+    """
+    Generate a high-quality static PNG of the drone route map using matplotlib.
+    Returns bytes of the PNG image.
+    """
+    permitted_ids = set(permitted_ids or [])
+
+    fig, ax = plt.subplots(figsize=(14, 12))
+    fig.patch.set_facecolor("#0d0d1a")
+    ax.set_facecolor("#0d0d1a")
+
+    # Operational area boundary
+    from matplotlib.patches import FancyBboxPatch
+    boundary = plt.Rectangle(
+        (BOUNDS["min_lon"], BOUNDS["min_lat"]),
+        BOUNDS["max_lon"] - BOUNDS["min_lon"],
+        BOUNDS["max_lat"] - BOUNDS["min_lat"],
+        linewidth=1.5, edgecolor="#00ff88", facecolor="none",
+        linestyle="--", alpha=0.6
+    )
+    ax.add_patch(boundary)
+
+    # Draw Red zones
+    for zone in red_zones:
+        try:
+            coords = zone["geometry"]["coordinates"][0]
+            xs = [c[0] for c in coords]
+            ys = [c[1] for c in coords]
+            ax.fill(xs, ys, color="#ff3333", alpha=0.45, zorder=2)
+            ax.plot(xs, ys, color="#ff3333", linewidth=1.2, alpha=0.85, zorder=2)
+        except Exception:
+            pass
+
+    # Draw Yellow zones
+    for zone in yellow_zones:
+        try:
+            coords = zone["geometry"]["coordinates"][0]
+            xs = [c[0] for c in coords]
+            ys = [c[1] for c in coords]
+            is_permitted = zone["zone_id"] in permitted_ids
+            color = "#00c864" if is_permitted else "#ffcc00"
+            ax.fill(xs, ys, color=color, alpha=0.30, zorder=2)
+            ax.plot(xs, ys, color=color, linewidth=0.8, alpha=0.7, zorder=2)
+        except Exception:
+            pass
+
+    # Draw flight path
+    if path_coords and len(path_coords) > 1:
+        lons = [p[0] for p in path_coords]
+        lats = [p[1] for p in path_coords]
+        ax.plot(lons, lats, color="#00ff88", linewidth=3.0,
+                zorder=5, label="Flight Path", solid_capstyle="round")
+        # Waypoint dots
+        ax.scatter(lons, lats, color="#00ffcc", s=18, zorder=6, alpha=0.85)
+
+    # Pickup marker
+    if pickup:
+        ax.scatter(pickup[1], pickup[0], color="#00ff88", s=180,
+                   marker="^", zorder=7, label="Pickup")
+        ax.annotate("PICKUP", xy=(pickup[1], pickup[0]),
+                    xytext=(6, 6), textcoords="offset points",
+                    color="#00ff88", fontsize=9, fontweight="bold")
+
+    # Drop marker
+    if drop:
+        ax.scatter(drop[1], drop[0], color="#3399ff", s=180,
+                   marker="v", zorder=7, label="Drop")
+        ax.annotate("DROP", xy=(drop[1], drop[0]),
+                    xytext=(6, 6), textcoords="offset points",
+                    color="#3399ff", fontsize=9, fontweight="bold")
+
+    # Axes styling
+    ax.set_xlim(BOUNDS["min_lon"] - 0.005, BOUNDS["max_lon"] + 0.005)
+    ax.set_ylim(BOUNDS["min_lat"] - 0.004, BOUNDS["max_lat"] + 0.004)
+    ax.set_xlabel("Longitude", color="#8892b0", fontsize=10)
+    ax.set_ylabel("Latitude", color="#8892b0", fontsize=10)
+    ax.tick_params(colors="#8892b0", labelsize=8)
+    for spine in ax.spines.values():
+        spine.set_edgecolor("#2a2a4a")
+
+    # Grid
+    ax.grid(True, color="#2a2a4a", linewidth=0.5, linestyle="--", alpha=0.5)
+
+    # Title
+    algo_label = algorithm or "A*"
+    title = f"🛸 Drone Route Plan — Jaipur Airspace ({algo_label})"
+    ax.set_title(title, color="#00ff88", fontsize=13, fontweight="bold", pad=14)
+
+    # Legend
+    legend_elements = [
+        mpatches.Patch(color="#ff3333", alpha=0.7, label="Red Zone (No-Fly)"),
+        mpatches.Patch(color="#ffcc00", alpha=0.6, label="Yellow Zone (Blocked)"),
+        mpatches.Patch(color="#00c864", alpha=0.6, label="Yellow Zone (Permitted)"),
+        Line2D([0], [0], color="#00ff88", linewidth=2.5, label=f"Flight Path ({algo_label})"),
+        Line2D([0], [0], marker="^", color="w", markerfacecolor="#00ff88",
+               markersize=10, label="Pickup", linestyle="None"),
+        Line2D([0], [0], marker="v", color="w", markerfacecolor="#3399ff",
+               markersize=10, label="Drop", linestyle="None"),
+    ]
+    legend = ax.legend(
+        handles=legend_elements, loc="lower right",
+        facecolor="#1a1a2e", edgecolor="#00ff88",
+        labelcolor="#ccddff", fontsize=8.5, framealpha=0.9
+    )
+
+    # Metrics annotation (bottom-left)
+    if metrics:
+        info_lines = [
+            f"Algorithm : {metrics.get('algorithm', algo_label)}",
+            f"Path Dist : {metrics.get('path_distance_km', 0):.3f} km",
+            f"Travel Time: {metrics.get('travel_time_min', 0):.1f} min",
+            f"Waypoints : {metrics.get('waypoints', 0)}",
+            f"Detour    : {metrics.get('detour_ratio', 0)}x",
+        ]
+        info_text = "\n".join(info_lines)
+        ax.text(
+            BOUNDS["min_lon"] + 0.002, BOUNDS["min_lat"] + 0.002,
+            info_text,
+            fontsize=8, color="#ccddff",
+            bbox=dict(facecolor="#1a1a2e", edgecolor="#00ff88", alpha=0.85,
+                      boxstyle="round,pad=0.5"),
+            verticalalignment="bottom", zorder=8,
+            fontfamily="monospace"
+        )
+
+    plt.tight_layout()
+
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=150, facecolor=fig.get_facecolor(),
+                bbox_inches="tight")
+    plt.close(fig)
+    buf.seek(0)
+    return buf.read()
+
+
+# ──────────────────────────────────────────────
 # MAIN DASHBOARD
 # ──────────────────────────────────────────────
 def main():
@@ -649,8 +796,30 @@ def main():
 
         st.markdown('<hr class="custom-divider">', unsafe_allow_html=True)
 
+        # ── Algorithm Selection ──
+        st.markdown("### 🧠 Pathfinding Algorithm")
+
+        ALGO_INFO = {
+            "A*": "⭐ Best balance of speed & optimality (recommended)",
+            "Best-First Search": "⚡ Fastest — may not find shortest path",
+            "Dijkstra's": "📐 Guaranteed shortest path — slower",
+            "BFS": "🔵 Fewest hops (FIFO queue) — complete but slow on large grids",
+            "DFS": "🔴 Fast discovery (LIFO stack) — winding, non-optimal path",
+        }
+
+        selected_algo = st.selectbox(
+            "Algorithm:",
+            options=list(ALGORITHM_MAP.keys()),
+            index=0,
+            key="selected_algorithm",
+            help="Select which pathfinding algorithm to use."
+        )
+        st.caption(ALGO_INFO.get(selected_algo, ""))
+
+        st.markdown('\u003chr class="custom-divider"\u003e', unsafe_allow_html=True)
+
         # ── Compute Path Button ──
-        st.markdown("### 🧠 Path Computation")
+        st.markdown("### 🚀 Path Computation")
 
         can_compute = (st.session_state.pickup is not None and
                        st.session_state.drop is not None)
@@ -672,6 +841,7 @@ def main():
                     drone_speed=drone_speed,
                     safety_margin=safety_margin,
                     building_buffer=building_buffer,
+                    algorithm=selected_algo,
                 )
                 st.session_state.path_result = result
 
@@ -714,7 +884,7 @@ def main():
         m = path_result["metrics"]
         comp = path_result.get("compliance", {})
 
-        col1, col2, col3, col4, col5 = st.columns(5)
+        col1, col2, col3, col4, col5, col6 = st.columns(6)
 
         with col1:
             st.markdown(f"""
@@ -755,6 +925,15 @@ def main():
             <div class="metric-card">
                 <div class="metric-label">Zone Compliance</div>
                 <div style="margin-top:0.5rem"><span class="{badge}">{label}</span></div>
+            </div>
+            """, unsafe_allow_html=True)
+
+        with col6:
+            algo_used = m.get('algorithm', 'A*')
+            st.markdown(f"""
+            <div class="metric-card">
+                <div class="metric-label">Algorithm</div>
+                <div class="metric-value" style="font-size:1rem;">{algo_used}</div>
             </div>
             """, unsafe_allow_html=True)
 
@@ -802,6 +981,44 @@ def main():
             else:
                 st.warning("⚠️ Clicked point is outside the operational area!")
 
+        # ── Download Buttons (2D Tab) ──
+        st.markdown('\n---')
+        st.markdown("#### ⬇️ Download Map")
+        dl_col1, dl_col2 = st.columns(2)
+
+        with dl_col1:
+            # HTML interactive map
+            map_html_bytes = folium_map.get_root().render().encode("utf-8")
+            st.download_button(
+                label="🗺️ Download Interactive Map (HTML)",
+                data=map_html_bytes,
+                file_name="drone_route_map.html",
+                mime="text/html",
+                use_container_width=True,
+                help="Opens in any browser as a fully interactive map",
+            )
+
+        with dl_col2:
+            # Static PNG
+            algo_name = path_result["metrics"].get("algorithm", "A*") if (path_result and path_result.get("status") == "SUCCESS") else "A*"
+            png_bytes = generate_path_image(
+                red_zones, yellow_zones,
+                path_coords=path_coords,
+                pickup=st.session_state.pickup,
+                drop=st.session_state.drop,
+                permitted_ids=permitted_ids,
+                algorithm=algo_name,
+                metrics=path_result["metrics"] if (path_result and path_result.get("status") == "SUCCESS") else None,
+            )
+            st.download_button(
+                label="📸 Download Route Image (PNG)",
+                data=png_bytes,
+                file_name="drone_route_map.png",
+                mime="image/png",
+                use_container_width=True,
+                help="High-quality static map image (150 DPI)",
+            )
+
     # ── TAB 2: 3D Visualization ──
     with tab_3d:
         st.markdown("**Rotate, zoom, and tilt** to explore the 3D airspace")
@@ -828,6 +1045,29 @@ def main():
         </div>
         """, unsafe_allow_html=True)
 
+        # ── PNG Download (3D Tab) ──
+        if path_coords:
+            st.markdown("---")
+            algo_name_3d = path_result["metrics"].get("algorithm", "A*") if (path_result and path_result.get("status") == "SUCCESS") else "A*"
+            png_bytes_3d = generate_path_image(
+                red_zones, yellow_zones,
+                path_coords=path_coords,
+                pickup=st.session_state.pickup,
+                drop=st.session_state.drop,
+                permitted_ids=permitted_ids,
+                algorithm=algo_name_3d,
+                metrics=path_result["metrics"] if (path_result and path_result.get("status") == "SUCCESS") else None,
+            )
+            st.download_button(
+                label="📸 Download Route Image (PNG)",
+                data=png_bytes_3d,
+                file_name="drone_route_3d_view.png",
+                mime="image/png",
+                use_container_width=True,
+                help="Static route map with all zones and path information",
+                key="dl_png_3d",
+            )
+
     # ── TAB 3: Compliance Report ──
     with tab_compliance:
         if path_result and path_result["status"] == "SUCCESS":
@@ -847,6 +1087,7 @@ def main():
             with col_a:
                 st.markdown("#### 📏 Path Metrics")
                 metrics_df = pd.DataFrame([
+                    {"Metric": "Algorithm Used", "Value": m.get('algorithm', 'A*')},
                     {"Metric": "Direct Distance", "Value": f"{m['direct_distance_km']:.3f} km"},
                     {"Metric": "Path Distance", "Value": f"{m['path_distance_km']:.3f} km"},
                     {"Metric": "Detour Ratio", "Value": f"{m['detour_ratio']}x"},
@@ -878,6 +1119,103 @@ def main():
                     columns=["Waypoint", "Longitude", "Latitude"]
                 )
                 st.dataframe(wp_df, hide_index=True, use_container_width=True)
+
+            # ── Download Section ──
+            st.markdown("---")
+            st.markdown("#### ⬇️ Download Output Files")
+            st.markdown("""
+            <style>
+            .dl-section {
+                background: linear-gradient(135deg, #1a1a2e, #16213e);
+                border: 1px solid rgba(0,255,136,0.2);
+                border-radius: 10px;
+                padding: 1rem 1.2rem;
+                margin-top: 0.5rem;
+            }
+            </style>
+            """, unsafe_allow_html=True)
+
+            dl1, dl2, dl3 = st.columns(3)
+
+            algo_dl = m.get('algorithm', 'A*')
+
+            # PNG download
+            with dl1:
+                png_bytes_dl = generate_path_image(
+                    red_zones, yellow_zones,
+                    path_coords=path_coords,
+                    pickup=st.session_state.pickup,
+                    drop=st.session_state.drop,
+                    permitted_ids=permitted_ids,
+                    algorithm=algo_dl,
+                    metrics=m,
+                )
+                st.download_button(
+                    label="📸 Map Image (PNG)",
+                    data=png_bytes_dl,
+                    file_name="drone_route_map.png",
+                    mime="image/png",
+                    use_container_width=True,
+                    key="dl_png_compliance",
+                    help="High-quality static route map image",
+                )
+
+            # CSV download
+            with dl2:
+                if path_coords:
+                    import csv
+                    csv_buf = io.StringIO()
+                    writer = csv.writer(csv_buf)
+                    writer.writerow(["waypoint", "longitude", "latitude"])
+                    for i, (lon, lat) in enumerate(path_coords):
+                        writer.writerow([i, round(lon, 8), round(lat, 8)])
+                    st.download_button(
+                        label="📄 Waypoints (CSV)",
+                        data=csv_buf.getvalue().encode("utf-8"),
+                        file_name="mission_path.csv",
+                        mime="text/csv",
+                        use_container_width=True,
+                        key="dl_csv",
+                        help="Waypoint coordinates as CSV file",
+                    )
+
+            # GeoJSON download
+            with dl3:
+                if path_coords:
+                    geojson_data = {
+                        "type": "FeatureCollection",
+                        "features": [
+                            {
+                                "type": "Feature",
+                                "properties": {"type": "flight_path", "algorithm": algo_dl},
+                                "geometry": {
+                                    "type": "LineString",
+                                    "coordinates": [[lon, lat] for lon, lat in path_coords]
+                                }
+                            },
+                            {
+                                "type": "Feature",
+                                "properties": {"type": "start_point", "label": "PICKUP"},
+                                "geometry": {"type": "Point",
+                                             "coordinates": [path_coords[0][0], path_coords[0][1]]}
+                            },
+                            {
+                                "type": "Feature",
+                                "properties": {"type": "end_point", "label": "DROP"},
+                                "geometry": {"type": "Point",
+                                             "coordinates": [path_coords[-1][0], path_coords[-1][1]]}
+                            }
+                        ]
+                    }
+                    st.download_button(
+                        label="🌍 Flight Path (GeoJSON)",
+                        data=json.dumps(geojson_data, indent=2).encode("utf-8"),
+                        file_name="mission_path.geojson",
+                        mime="application/geo+json",
+                        use_container_width=True,
+                        key="dl_geojson",
+                        help="GeoJSON flight path for GIS tools (QGIS, Google Maps etc.)",
+                    )
 
         else:
             if path_result and path_result["status"] != "SUCCESS":

@@ -2,9 +2,6 @@
 ============================================================
 Drone Route Planner — Jaipur Airspace
 ============================================================
-Main entry point for Hugging Face Spaces deployment.
-Lets users choose between Single Drone or Fleet Mode.
-============================================================
 """
 
 import os

@@ -9,3 +9,6 @@ build/
 hf_deploy/
 .vscode/
 *.log
+.DS_Store
+.AppleDouble
+.LSOverride
