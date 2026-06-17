@@ -15,20 +15,19 @@ sys.path.insert(0, SRC_DIR)
 import streamlit as st
 
 st.set_page_config(
-    page_title="Drone Route Planner - Jaipur",
-    page_icon="🛸",
+    page_title="Drone Route Planner - Jaipur Airspace",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 # ── Mode Selector ──
 mode = st.sidebar.radio(
-    "🛸 Navigation Mode",
-    ["🚁 Single Drone", "🚁🚁 Multi-Drone Fleet"],
+    "Navigation Mode",
+    ["Single-Drone Mode", "Multi-Drone Fleet Mode"],
     index=0,
 )
 
-if mode == "🚁 Single Drone":
+if mode == "Single-Drone Mode":
     from step6_dashboard import main
     main()
 else:

@@ -66,13 +66,13 @@ def classify_zones(raw_data):
 
         # ── Check for data issues ──
         if props.get("zone-id") and not props.get("zone_id"):
-            issues.append(f"  ⚠️  Feature {i}: Uses 'zone-id' instead of 'zone_id' → {zone_id}")
+            issues.append(f"  [WARN] Feature {i}: Uses 'zone-id' instead of 'zone_id' -> {zone_id}")
         if props.get("type "):
-            issues.append(f"  ⚠️  Feature {i}: 'type ' has trailing space → {zone_id}")
+            issues.append(f"  [WARN] Feature {i}: 'type ' has trailing space -> {zone_id}")
         if props.get("nam"):
-            issues.append(f"  ⚠️  Feature {i}: Uses 'nam' instead of 'name' → {zone_id}")
+            issues.append(f"  [WARN] Feature {i}: Uses 'nam' instead of 'name' -> {zone_id}")
         if zone_id and not name:
-            issues.append(f"  ⚠️  Feature {i}: Missing name for zone → {zone_id}")
+            issues.append(f"  [WARN] Feature {i}: Missing name for zone -> {zone_id}")
 
         # ── Classify ──
         if not props or len(props) == 0:
@@ -176,16 +176,16 @@ def plot_zones(raw_data, zones, output_dir):
             pass
 
     # Legend
-    red_patch = mpatches.Patch(color="#ff3333", alpha=0.6, label=f'🔴 Red Zones ({len(zones["red"])})')
-    yellow_patch = mpatches.Patch(color="#ffcc00", alpha=0.6, label=f'🟡 Yellow Zones ({len(zones["yellow"])})')
-    green_patch = mpatches.Patch(color="#00ff88", alpha=0.3, label="🟢 Operational Area")
+    red_patch = mpatches.Patch(color="#ff3333", alpha=0.6, label=f'Red Zones ({len(zones["red"])})')
+    yellow_patch = mpatches.Patch(color="#ffcc00", alpha=0.6, label=f'Yellow Zones ({len(zones["yellow"])})')
+    green_patch = mpatches.Patch(color="#00ff88", alpha=0.3, label="Operational Area")
     ax.legend(handles=[red_patch, yellow_patch, green_patch], loc="upper left",
               fontsize=10, facecolor="#1a1a2e", edgecolor="#00ff88",
               labelcolor="white")
 
     ax.set_xlabel("Longitude", color="white", fontsize=12)
     ax.set_ylabel("Latitude", color="white", fontsize=12)
-    ax.set_title("🛸 Jaipur Drone Airspace Map — Zone Analysis", color="#00ff88",
+    ax.set_title("Jaipur Drone Airspace Map — Zone Analysis", color="#00ff88",
                  fontsize=16, fontweight="bold", pad=20)
     ax.tick_params(colors="white")
     for spine in ax.spines.values():
@@ -195,48 +195,48 @@ def plot_zones(raw_data, zones, output_dir):
     save_path = os.path.join(output_dir, "zone_analysis_map.png")
     plt.savefig(save_path, dpi=150, bbox_inches="tight", facecolor=fig.get_facecolor())
     plt.close()
-    print(f"\n  📊 Map saved to: {save_path}")
+    print(f"\n  [INFO] Map saved to: {save_path}")
 
 
 def main():
     print("=" * 60)
-    print("  🛸 DRONE AIRSPACE MAP ANALYZER — Step 1")
+    print("  DRONE AIRSPACE MAP ANALYZER — Step 1")
     print("=" * 60)
 
     # ── Load data ──
     if not os.path.exists(MAP_FILE):
-        print(f"\n  ❌ ERROR: map.geojson not found at: {MAP_FILE}")
+        print(f"\n  [ERROR] map.geojson not found at: {MAP_FILE}")
         sys.exit(1)
 
     print(f"\n  📂 Loading: {MAP_FILE}")
     raw_data, gdf = load_geojson(MAP_FILE)
-    print(f"  ✅ Loaded {len(raw_data['features'])} features")
+    print(f"  [SUCCESS] Loaded {len(raw_data['features'])} features")
 
     # ── Bounding Box ──
     bbox = get_bounding_box(raw_data)
     if bbox:
         print(f"\n  📐 Operational Area:")
-        print(f"     Longitude: {bbox['min_lon']:.4f} → {bbox['max_lon']:.4f}")
-        print(f"     Latitude:  {bbox['min_lat']:.4f} → {bbox['max_lat']:.4f}")
-        print(f"     Size:      {bbox['width_km']:.1f} km × {bbox['height_km']:.1f} km")
+        print(f"     Longitude: {bbox['min_lon']:.4f} -> {bbox['max_lon']:.4f}")
+        print(f"     Latitude:  {bbox['min_lat']:.4f} -> {bbox['max_lat']:.4f}")
+        print(f"     Size:      {bbox['width_km']:.1f} km x {bbox['height_km']:.1f} km")
 
     # ── Classify zones ──
     zones, issues = classify_zones(raw_data)
-    print(f"\n  📊 Zone Classification:")
-    print(f"     🔴 Red Zones:    {len(zones['red'])}")
-    print(f"     🟡 Yellow Zones: {len(zones['yellow'])}")
-    print(f"     🟢 Boundary:     {len(zones['boundary'])}")
-    print(f"     ❓ Empty/Unknown: {len(zones['empty']) + len(zones['unknown'])}")
+    print(f"\n  [STATS] Zone Classification:")
+    print(f"     Red Zones:    {len(zones['red'])}")
+    print(f"     Yellow Zones: {len(zones['yellow'])}")
+    print(f"     Boundary:     {len(zones['boundary'])}")
+    print(f"     Empty/Unknown: {len(zones['empty']) + len(zones['unknown'])}")
 
     # ── List all zones ──
     print(f"\n  {'─' * 50}")
-    print(f"  🔴 RED ZONES (No-Fly):")
+    print(f"  RED ZONES (No-Fly):")
     print(f"  {'─' * 50}")
     for z in zones["red"]:
         print(f"     {z['zone_id']:>10s} │ {z['name']}")
 
     print(f"\n  {'─' * 50}")
-    print(f"  🟡 YELLOW ZONES (Permission Required):")
+    print(f"  YELLOW ZONES (Permission Required):")
     print(f"  {'─' * 50}")
     for z in zones["yellow"]:
         print(f"     {z['zone_id']:>12s} │ {z['name']}")
@@ -244,12 +244,12 @@ def main():
     # ── Data Quality Issues ──
     if issues:
         print(f"\n  {'─' * 50}")
-        print(f"  ⚠️  DATA QUALITY ISSUES ({len(issues)} found):")
+        print(f"  [WARN] DATA QUALITY ISSUES ({len(issues)} found):")
         print(f"  {'─' * 50}")
         for issue in issues:
             print(issue)
     else:
-        print(f"\n  ✅ No data quality issues found!")
+        print(f"\n  [SUCCESS] No data quality issues found!")
 
     # ── Area calculations ──
     zone_areas = calculate_areas(raw_data)
@@ -278,13 +278,13 @@ def main():
     green_area = total_area - total_red_area - total_yellow_area
 
     print(f"\n  {'═' * 50}")
-    print(f"  📋 SUMMARY")
+    print(f"  SUMMARY")
     print(f"  {'═' * 50}")
     print(f"     Total operational area:  {total_area:.1f} km²")
     print(f"     Red zone coverage:       {total_red_area:.3f} km² ({total_red_area/total_area*100:.1f}%)")
     print(f"     Yellow zone coverage:    {total_yellow_area:.3f} km² ({total_yellow_area/total_area*100:.1f}%)")
     print(f"     Green (open) area:       {green_area:.1f} km² ({green_area/total_area*100:.1f}%)")
-    print(f"\n  ✅ Step 1 Complete! Ready for Step 2 (Building Extraction).")
+    print(f"\n  [SUCCESS] Step 1 Complete! Ready for Step 2 (Building Extraction).")
     print(f"  {'═' * 50}")
 
 

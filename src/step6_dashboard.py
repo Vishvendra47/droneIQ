@@ -71,8 +71,7 @@ _caller = _inspect.stack()
 _is_imported = any("app.py" in str(frame.filename) for frame in _caller)
 if not _is_imported:
     st.set_page_config(
-        page_title="Drone Route Planner - Jaipur",
-        page_icon="🛸",
+        page_title="Drone Route Planner - Jaipur Airspace",
         layout="wide",
         initial_sidebar_state="expanded",
     )
@@ -277,7 +276,7 @@ def create_2d_map(red_zones, yellow_zones, buildings=None, pickup=None, drop=Non
             fill_opacity=0.4,
             weight=2,
             popup=f"RED: {zone['zone_id']} - {zone['name']}",
-            tooltip=f"🔴 {zone['zone_id']}: {zone['name']}",
+            tooltip=f"Red Zone: {zone['zone_id']} - {zone['name']}",
         ).add_to(m)
 
     # Draw Yellow zones
@@ -292,7 +291,7 @@ def create_2d_map(red_zones, yellow_zones, buildings=None, pickup=None, drop=Non
             fill_opacity=0.3,
             weight=1,
             popup=f"YELLOW: {zone['zone_id']} - {zone['name']}",
-            tooltip=f"🟡 {zone['zone_id']}: {zone['name']}",
+            tooltip=f"Yellow Zone: {zone['zone_id']} - {zone['name']}",
         ).add_to(m)
 
     # Draw Buildings (only if enabled, limit for performance)
@@ -309,7 +308,7 @@ def create_2d_map(red_zones, yellow_zones, buildings=None, pickup=None, drop=Non
                     fill_color="#667788",
                     fill_opacity=0.5,
                     weight=1,
-                    tooltip=f"🏢 {name} ({height:.0f}m)",
+                    tooltip=f"Building: {name} ({height:.0f}m)",
                 ).add_to(m)
 
     # Draw path if available
@@ -328,7 +327,7 @@ def create_2d_map(red_zones, yellow_zones, buildings=None, pickup=None, drop=Non
         folium.Marker(
             location=[pickup[0], pickup[1]],
             popup=f"PICKUP ({pickup[0]:.6f}, {pickup[1]:.6f})",
-            tooltip="📦 Pickup Point",
+            tooltip="Pickup Point",
             icon=folium.Icon(color="green", icon="arrow-up", prefix="fa"),
         ).add_to(m)
 
@@ -337,7 +336,7 @@ def create_2d_map(red_zones, yellow_zones, buildings=None, pickup=None, drop=Non
         folium.Marker(
             location=[drop[0], drop[1]],
             popup=f"DROP ({drop[0]:.6f}, {drop[1]:.6f})",
-            tooltip="📍 Drop Point",
+            tooltip="Drop Point",
             icon=folium.Icon(color="blue", icon="arrow-down", prefix="fa"),
         ).add_to(m)
 
@@ -412,7 +411,7 @@ def create_3d_map(red_zones, yellow_zones, buildings, path=None,
         yellow_polys.append({
             "polygon": coords,
             "height": 10 if is_permitted else 80,
-            "name": f"{'✅' if is_permitted else '🔒'} {zone['zone_id']} - {zone['name']}",
+            "name": f"{'[Permitted]' if is_permitted else '[Blocked]'} {zone['zone_id']} - {zone['name']}",
             "permitted": is_permitted,
         })
 
@@ -605,7 +604,7 @@ def generate_path_image(red_zones, yellow_zones, path_coords=None,
 
     # Title
     algo_label = algorithm or "A*"
-    title = f"🛸 Drone Route Plan — Jaipur Airspace ({algo_label})"
+    title = f"Drone Route Plan — Jaipur Airspace ({algo_label})"
     ax.set_title(title, color="#00ff88", fontsize=13, fontweight="bold", pad=14)
 
     # Legend
@@ -677,11 +676,11 @@ def main():
     # SIDEBAR
     # ═══════════════════════════════════════════
     with st.sidebar:
-        st.markdown("# 🛸 Drone Navigation")
+        st.markdown("# Drone Navigation")
         st.markdown('<hr class="custom-divider">', unsafe_allow_html=True)
 
         # ── Input Method ──
-        st.markdown("### 📍 Delivery Points")
+        st.markdown("### Delivery Points")
         input_method = st.radio(
             "Select input method:",
             ["Manual Coordinates", "Click on Map"],
@@ -711,25 +710,25 @@ def main():
             st.session_state.drop = (drop_lat, drop_lon)
 
         else:  # Click on Map
-            st.info("👆 Click on the 2D map to set points")
+            st.info("Click on the 2D map to set points")
             st.session_state.selecting = st.radio(
                 "Currently selecting:",
                 ["pickup", "drop"],
-                format_func=lambda x: "📦 Pickup" if x == "pickup" else "📍 Drop",
+                format_func=lambda x: "Pickup" if x == "pickup" else "Drop",
                 horizontal=True,
             )
 
             if st.session_state.pickup:
                 p = st.session_state.pickup
-                st.success(f"📦 Pickup: ({p[0]:.6f}, {p[1]:.6f})")
+                st.success(f"Pickup: ({p[0]:.6f}, {p[1]:.6f})")
             if st.session_state.drop:
                 d = st.session_state.drop
-                st.success(f"📍 Drop: ({d[0]:.6f}, {d[1]:.6f})")
+                st.success(f"Drop: ({d[0]:.6f}, {d[1]:.6f})")
 
         st.markdown('<hr class="custom-divider">', unsafe_allow_html=True)
 
         # ── Drone Configuration ──
-        st.markdown("### 🛸 Drone Configuration")
+        st.markdown("### Drone Configuration")
 
         drone_altitude = st.slider(
             "Flight Altitude (m)",
@@ -761,7 +760,7 @@ def main():
         st.markdown('<hr class="custom-divider">', unsafe_allow_html=True)
 
         # ── Yellow Zone Permissions ──
-        st.markdown("### 🟡 Yellow Zone Permissions")
+        st.markdown("### Yellow Zone Permissions")
 
         # Create options with names
         yellow_options = {f"{z['zone_id']}: {z['name']}": z['zone_id']
@@ -785,26 +784,26 @@ def main():
         )
 
         permitted_ids = [yellow_options[s] for s in selected_display]
-        st.caption(f"✅ {len(permitted_ids)} / {len(yellow_zones)} zones permitted")
+        st.caption(f"{len(permitted_ids)} / {len(yellow_zones)} zones permitted")
 
         st.markdown('<hr class="custom-divider">', unsafe_allow_html=True)
 
         # ── Performance ──
-        st.markdown("### ⚡ Performance")
+        st.markdown("### Performance Settings")
         show_buildings_2d = st.checkbox("Show Buildings on 2D Map", value=False,
             help="Disable for faster map loading (buildings always visible in 3D)")
 
         st.markdown('<hr class="custom-divider">', unsafe_allow_html=True)
 
         # ── Algorithm Selection ──
-        st.markdown("### 🧠 Pathfinding Algorithm")
+        st.markdown("### Pathfinding Algorithm")
 
         ALGO_INFO = {
-            "A*": "⭐ Best balance of speed & optimality (recommended)",
-            "Best-First Search": "⚡ Fastest — may not find shortest path",
-            "Dijkstra's": "📐 Guaranteed shortest path — slower",
-            "BFS": "🔵 Fewest hops (FIFO queue) — complete but slow on large grids",
-            "DFS": "🔴 Fast discovery (LIFO stack) — winding, non-optimal path",
+            "A*": "Best balance of speed & optimality (recommended)",
+            "Best-First Search": "Fastest — may not find shortest path",
+            "Dijkstra's": "Guaranteed shortest path — slower",
+            "BFS": "Fewest hops (FIFO queue) — complete but slow on large grids",
+            "DFS": "Fast discovery (LIFO stack) — winding, non-optimal path",
         }
 
         selected_algo = st.selectbox(
@@ -816,15 +815,15 @@ def main():
         )
         st.caption(ALGO_INFO.get(selected_algo, ""))
 
-        st.markdown('\u003chr class="custom-divider"\u003e', unsafe_allow_html=True)
+        st.markdown('<hr class="custom-divider">', unsafe_allow_html=True)
 
         # ── Compute Path Button ──
-        st.markdown("### 🚀 Path Computation")
+        st.markdown("### Path Computation")
 
         can_compute = (st.session_state.pickup is not None and
                        st.session_state.drop is not None)
 
-        if st.button("🚀 Compute Optimal Path", type="primary",
+        if st.button("Compute Optimal Path", type="primary",
                      use_container_width=True, disabled=not can_compute):
             with st.spinner("Computing optimal path..."):
                 pickup = st.session_state.pickup
@@ -846,20 +845,20 @@ def main():
                 st.session_state.path_result = result
 
             if result["status"] == "SUCCESS":
-                st.success("✅ Path computed successfully!")
+                st.success("Path computed successfully!")
             else:
-                st.error(f"❌ {result.get('error', 'Failed to find path')}")
+                st.error(f"Error: {result.get('error', 'Failed to find path')}")
 
         if not can_compute:
-            st.caption("⚠️ Set both pickup and drop points first")
+            st.caption("Set both pickup and drop points first")
 
         # ── Zone Summary ──
         st.markdown('<hr class="custom-divider">', unsafe_allow_html=True)
-        st.markdown("### 📊 Zone Summary")
-        st.markdown(f"🔴 **Red Zones:** {len(red_zones)} (always blocked)")
-        st.markdown(f"🟡 **Yellow Zones:** {len(yellow_zones)} total")
-        st.markdown(f"✅ **Permitted:** {len(permitted_ids)}")
-        st.markdown(f"🔒 **Blocked:** {len(yellow_zones) - len(permitted_ids)}")
+        st.markdown("### Zone Summary")
+        st.markdown(f"**Red Zones:** {len(red_zones)} (always blocked)")
+        st.markdown(f"**Yellow Zones:** {len(yellow_zones)} total")
+        st.markdown(f"**Permitted:** {len(permitted_ids)}")
+        st.markdown(f"**Blocked:** {len(yellow_zones) - len(permitted_ids)}")
 
     # ═══════════════════════════════════════════
     # MAIN CONTENT AREA
@@ -868,7 +867,7 @@ def main():
     # Header
     st.markdown("""
     <div class="main-header">
-        <h1>🛸 Drone Route Planner — Jaipur Airspace</h1>
+        <h1>Drone Route Planner — Jaipur Airspace</h1>
         <p>Interactive route planning with real-time zone compliance and 3D visualization</p>
     </div>
     """, unsafe_allow_html=True)
@@ -941,9 +940,9 @@ def main():
 
     # ── Map Tabs ──
     tab_2d, tab_3d, tab_compliance = st.tabs([
-        "🗺️ 2D Map (Select Points)",
-        "🌐 3D Visualization",
-        "📋 Compliance Report"
+        "2D Map (Select Points)",
+        "3D Visualization",
+        "Compliance Report"
     ])
 
     # ── TAB 1: 2D Map ──
@@ -974,23 +973,23 @@ def main():
                     BOUNDS["min_lon"] <= lng <= BOUNDS["max_lon"]):
                 if st.session_state.selecting == "pickup":
                     st.session_state.pickup = (lat, lng)
-                    st.toast(f"📦 Pickup set: ({lat:.6f}, {lng:.6f})")
+                    st.toast(f"Pickup set: ({lat:.6f}, {lng:.6f})")
                 else:
                     st.session_state.drop = (lat, lng)
-                    st.toast(f"📍 Drop set: ({lat:.6f}, {lng:.6f})")
+                    st.toast(f"Drop set: ({lat:.6f}, {lng:.6f})")
             else:
-                st.warning("⚠️ Clicked point is outside the operational area!")
+                st.warning("Clicked point is outside the operational area!")
 
         # ── Download Buttons (2D Tab) ──
         st.markdown('\n---')
-        st.markdown("#### ⬇️ Download Map")
+        st.markdown("#### Download Map")
         dl_col1, dl_col2 = st.columns(2)
 
         with dl_col1:
             # HTML interactive map
             map_html_bytes = folium_map.get_root().render().encode("utf-8")
             st.download_button(
-                label="🗺️ Download Interactive Map (HTML)",
+                label="Download Interactive Map (HTML)",
                 data=map_html_bytes,
                 file_name="drone_route_map.html",
                 mime="text/html",
@@ -1011,7 +1010,7 @@ def main():
                 metrics=path_result["metrics"] if (path_result and path_result.get("status") == "SUCCESS") else None,
             )
             st.download_button(
-                label="📸 Download Route Image (PNG)",
+                label="Download Route Image (PNG)",
                 data=png_bytes,
                 file_name="drone_route_map.png",
                 mime="image/png",
@@ -1036,10 +1035,10 @@ def main():
         # Legend
         st.markdown("""
         <div style="display:flex; gap:1.5rem; justify-content:center; margin-top:0.5rem; flex-wrap:wrap;">
-            <span>⬜ Buildings</span>
-            <span style="color:#ff3333;">🟥 Red Zones (No-Fly)</span>
-            <span style="color:#ffcc00;">🟨 Yellow (Blocked)</span>
-            <span style="color:#00c864;">🟩 Yellow (Permitted)</span>
+            <span>Buildings</span>
+            <span style="color:#ff3333;">Red Zones (No-Fly)</span>
+            <span style="color:#ffcc00;">Yellow (Blocked)</span>
+            <span style="color:#00c864;">Yellow (Permitted)</span>
             <span style="color:#00ff88;">━━ Flight Path</span>
             <span style="color:#00ff88;">● Waypoints</span>
         </div>
@@ -1059,7 +1058,7 @@ def main():
                 metrics=path_result["metrics"] if (path_result and path_result.get("status") == "SUCCESS") else None,
             )
             st.download_button(
-                label="📸 Download Route Image (PNG)",
+                label="Download Route Image (PNG)",
                 data=png_bytes_3d,
                 file_name="drone_route_3d_view.png",
                 mime="image/png",
@@ -1076,16 +1075,16 @@ def main():
 
             # Status header
             if comp.get("compliant"):
-                st.success("✅ Route is fully compliant with all airspace regulations!")
+                st.success("Route is fully compliant with all airspace regulations!")
             else:
-                st.error(f"❌ Route has {len(comp.get('violations', []))} violations!")
+                st.error(f"Route has {len(comp.get('violations', []))} violations!")
                 for v in comp.get("violations", []):
-                    st.warning(f"⚠️ Violation: {v['zone_id']} ({v['type'].upper()}) - {v['name']}")
+                    st.warning(f"Violation: {v['zone_id']} ({v['type'].upper()}) - {v['name']}")
 
             col_a, col_b = st.columns(2)
 
             with col_a:
-                st.markdown("#### 📏 Path Metrics")
+                st.markdown("#### Path Metrics")
                 metrics_df = pd.DataFrame([
                     {"Metric": "Algorithm Used", "Value": m.get('algorithm', 'A*')},
                     {"Metric": "Direct Distance", "Value": f"{m['direct_distance_km']:.3f} km"},
@@ -1102,7 +1101,7 @@ def main():
                 st.dataframe(metrics_df, hide_index=True, use_container_width=True)
 
             with col_b:
-                st.markdown("#### 🟡 Yellow Zones Used (With Permission)")
+                st.markdown("#### Yellow Zones Used (With Permission)")
                 used = comp.get("yellow_zones_used", [])
                 if used:
                     used_df = pd.DataFrame(used)[["zone_id", "name"]]
@@ -1112,7 +1111,7 @@ def main():
                     st.info("No yellow zones were crossed by this route.")
 
             # Waypoint coordinates
-            st.markdown("#### 📌 Waypoint Coordinates")
+            st.markdown("#### Waypoint Coordinates")
             if path_coords:
                 wp_df = pd.DataFrame(
                     [(i, f"{lon:.8f}", f"{lat:.8f}") for i, (lon, lat) in enumerate(path_coords)],
@@ -1122,7 +1121,7 @@ def main():
 
             # ── Download Section ──
             st.markdown("---")
-            st.markdown("#### ⬇️ Download Output Files")
+            st.markdown("#### Download Output Files")
             st.markdown("""
             <style>
             .dl-section {
@@ -1151,7 +1150,7 @@ def main():
                     metrics=m,
                 )
                 st.download_button(
-                    label="📸 Map Image (PNG)",
+                    label="Map Image (PNG)",
                     data=png_bytes_dl,
                     file_name="drone_route_map.png",
                     mime="image/png",
@@ -1170,7 +1169,7 @@ def main():
                     for i, (lon, lat) in enumerate(path_coords):
                         writer.writerow([i, round(lon, 8), round(lat, 8)])
                     st.download_button(
-                        label="📄 Waypoints (CSV)",
+                        label="Waypoints (CSV)",
                         data=csv_buf.getvalue().encode("utf-8"),
                         file_name="mission_path.csv",
                         mime="text/csv",
@@ -1208,7 +1207,7 @@ def main():
                         ]
                     }
                     st.download_button(
-                        label="🌍 Flight Path (GeoJSON)",
+                        label="Flight Path (GeoJSON)",
                         data=json.dumps(geojson_data, indent=2).encode("utf-8"),
                         file_name="mission_path.geojson",
                         mime="application/geo+json",
@@ -1219,7 +1218,7 @@ def main():
 
         else:
             if path_result and path_result["status"] != "SUCCESS":
-                st.error(f"❌ Path computation failed: {path_result.get('error', 'Unknown error')}")
+                st.error(f"Path computation failed: {path_result.get('error', 'Unknown error')}")
             else:
                 st.info("👈 Set pickup/drop points and click 'Compute Optimal Path' to see the compliance report.")
 

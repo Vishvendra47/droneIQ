@@ -415,13 +415,21 @@ class AStarPathfinder:
         return None  # No path found
 
     def _heuristic(self, col1, row1, col2, row2):
-        """Octile distance heuristic (better than Euclidean for 8-dir grid)."""
+        """
+        Calculate the Octile distance heuristic.
+        This heuristic is highly suited for 8-directional grids.
+        Formula: h(n) = max(dx, dy) + (sqrt(2) - 1) * min(dx, dy)
+        It provides an admissible and consistent estimate of path cost.
+        """
         dx = abs(col1 - col2)
         dy = abs(row1 - row2)
         return max(dx, dy) + (DIAG_COST - 1) * min(dx, dy)
 
     def _reconstruct_path(self, came_from, end_col, end_row):
-        """Reconstruct path from came_from map."""
+        """
+        Reconstruct the grid path by backtracking from the goal node 
+        to the start node using the predecessor mapping.
+        """
         path = [(end_col, end_row)]
         current = (end_col, end_row)
         while current in came_from:
@@ -431,7 +439,10 @@ class AStarPathfinder:
         return path
 
     def _find_nearest_free(self, col, row, max_radius=50):
-        """Find the nearest free cell within max_radius."""
+        """
+        Find the nearest unblocked cell in concentric squares around (col, row).
+        Used to handle cases where start/end coordinates are inside obstacles.
+        """
         for r in range(1, max_radius + 1):
             for dc in range(-r, r + 1):
                 for dr in range(-r, r + 1):
@@ -443,8 +454,10 @@ class AStarPathfinder:
 
     def _smooth_path(self, path_coords):
         """
-        String-pulling algorithm to smooth the path.
-        Removes unnecessary waypoints by checking line-of-sight.
+        String-pulling algorithm to simplify and smooth the path.
+        Iteratively removes intermediate grid waypoints by verifying if there is 
+        a direct, obstacle-free line-of-sight between two distant nodes.
+        Complexity: Worst-case O(N^2) checks where N is the path length.
         """
         if len(path_coords) <= 2:
             return path_coords

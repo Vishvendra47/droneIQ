@@ -313,11 +313,11 @@ def main():
     # SIDEBAR
     # ═══════════════════════════════════════════
     with st.sidebar:
-        st.markdown("# 🚁 Fleet Planner")
+        st.markdown("# Fleet Planner")
         st.markdown('<hr class="custom-divider">', unsafe_allow_html=True)
 
         # ── Warehouse ──
-        st.markdown("### 🏭 Warehouse Location")
+        st.markdown("### Warehouse Location")
         wh_method = st.radio("Input:", ["Manual", "Click Map"], horizontal=True, key="wh_method")
 
         if wh_method == "Manual":
@@ -332,17 +332,17 @@ def main():
         else:
             if st.session_state.warehouse:
                 w = st.session_state.warehouse
-                st.success(f"🏭 ({w[0]:.6f}, {w[1]:.6f})")
+                st.success(f"({w[0]:.6f}, {w[1]:.6f})")
             else:
-                st.info("👆 Click map to set warehouse")
+                st.info("Click map to set warehouse")
 
         st.markdown('<hr class="custom-divider">', unsafe_allow_html=True)
 
         # ── Drop Points ──
-        st.markdown("### 📦 Drop Points")
+        st.markdown("### Drop Points")
 
         # Add drop form
-        with st.expander("➕ Add a Drop Point", expanded=len(st.session_state.drops) == 0):
+        with st.expander("Add a Drop Point", expanded=len(st.session_state.drops) == 0):
             drop_method = st.radio("Input:", ["Manual", "Click Map"],
                                    horizontal=True, key="drop_method")
 
@@ -358,9 +358,9 @@ def main():
                 drop_lat = st.session_state.get("clicked_drop_lat")
                 drop_lon = st.session_state.get("clicked_drop_lon")
                 if drop_lat:
-                    st.success(f"📍 ({drop_lat:.6f}, {drop_lon:.6f})")
+                    st.success(f"({drop_lat:.6f}, {drop_lon:.6f})")
                 else:
-                    st.info("👆 Click map, then fill details below")
+                    st.info("Click map, then fill details below")
                     st.session_state.selecting_mode = "drop"
 
             drop_name = st.text_input("Name", value=f"Drop {len(st.session_state.drops)+1}",
@@ -368,7 +368,7 @@ def main():
             drop_weight = st.number_input("Weight (kg)", value=0.5, min_value=0.1,
                                           max_value=10.0, step=0.1, key="new_drop_weight")
 
-            if st.button("✅ Add Drop Point", use_container_width=True):
+            if st.button("Add Drop Point", use_container_width=True):
                 lat = drop_lat if drop_method == "Manual" else st.session_state.get("clicked_drop_lat")
                 lon = drop_lon if drop_method == "Manual" else st.session_state.get("clicked_drop_lon")
                 if lat and lon:
@@ -387,16 +387,16 @@ def main():
             for i, d in enumerate(st.session_state.drops):
                 col_info, col_del = st.columns([4, 1])
                 with col_info:
-                    st.caption(f"📦 **D{i+1}**: {d['name']} ({d['weight_kg']}kg)")
+                    st.caption(f"**D{i+1}**: {d['name']} ({d['weight_kg']}kg)")
                 with col_del:
-                    if st.button("🗑️", key=f"del_drop_{i}"):
+                    if st.button("Delete", key=f"del_drop_{i}"):
                         st.session_state.drops.pop(i)
                         st.rerun()
 
             total_wt = sum(d["weight_kg"] for d in st.session_state.drops)
             st.caption(f"Total: {len(st.session_state.drops)} drops, {total_wt:.1f} kg")
 
-            if st.button("🗑️ Clear All Drops", use_container_width=True):
+            if st.button("Clear All Drops", use_container_width=True):
                 st.session_state.drops = []
                 st.rerun()
         else:
@@ -405,7 +405,7 @@ def main():
         st.markdown('<hr class="custom-divider">', unsafe_allow_html=True)
 
         # ── Drone Configuration ──
-        st.markdown("### 🛸 Drone Configuration")
+        st.markdown("### Drone Configuration")
 
         num_drones = st.slider("Number of Drones", 1, 10, 3)
         drone_capacity = st.number_input("Capacity per Drone (kg)", value=2.5,
@@ -417,12 +417,12 @@ def main():
 
         battery_rate = 3.0  # fixed: 3 km per 1%
         max_range = 100 * battery_rate
-        st.caption(f"🔋 Battery: 100% | {battery_rate} km/% | **{max_range:.0f} km** range")
+        st.caption(f"Battery: 100% | {battery_rate} km/% | **{max_range:.0f} km** range")
 
         st.markdown('<hr class="custom-divider">', unsafe_allow_html=True)
 
         # ── Yellow Zone Permissions ──
-        st.markdown("### 🟡 Yellow Zones")
+        st.markdown("### Yellow Zones")
         yellow_options = {f"{z['zone_id']}: {z['name']}": z['zone_id'] for z in yellow_zones}
 
         ca, cb = st.columns(2)
@@ -441,7 +441,7 @@ def main():
         st.markdown('<hr class="custom-divider">', unsafe_allow_html=True)
 
         # ── Performance ──
-        st.markdown("### ⚡ Performance")
+        st.markdown("### Performance Settings")
         show_buildings_2d = st.checkbox("Show Buildings on 2D Map", value=False,
             help="Disable for faster map loading (buildings always visible in 3D)",
             key="fleet_show_bldg")
@@ -452,7 +452,7 @@ def main():
         can_compute = (st.session_state.warehouse is not None and
                        len(st.session_state.drops) > 0)
 
-        if st.button("🚀 Optimize Fleet Routes", type="primary",
+        if st.button("Optimize Fleet Routes", type="primary",
                      use_container_width=True, disabled=not can_compute):
             with st.spinner("Computing fleet routes... (this may take a minute)"):
                 result = solve_fleet(
@@ -470,12 +470,12 @@ def main():
                 st.session_state.fleet_result = result
 
             if result["status"] == "SUCCESS":
-                st.success(f"✅ Fleet optimized! {result['summary']['drones_used']} drones used")
+                st.success(f"Fleet optimized! {result['summary']['drones_used']} drones used")
             else:
-                st.error(f"❌ {result.get('error', 'Optimization failed')}")
+                st.error(f"Error: {result.get('error', 'Optimization failed')}")
 
         if not can_compute:
-            st.caption("⚠️ Set warehouse + at least 1 drop point")
+            st.caption("Set warehouse + at least 1 drop point")
 
     # ═══════════════════════════════════════════
     # MAIN CONTENT
@@ -483,7 +483,7 @@ def main():
 
     st.markdown("""
     <div class="main-header">
-        <h1>🚁 Multi-Drone Fleet Planner — Jaipur Airspace</h1>
+        <h1>Multi-Drone Fleet Planner — Jaipur Airspace</h1>
         <p>Fleet optimization with safe routes, capacity constraints, and battery management</p>
     </div>
     """, unsafe_allow_html=True)
@@ -518,7 +518,7 @@ def main():
 
     # ── Tabs ──
     tab_2d, tab_3d, tab_assignments = st.tabs([
-        "🗺️ 2D Map", "🌐 3D Visualization", "📋 Fleet Assignments"
+        "2D Map", "3D Visualization", "Fleet Assignments"
     ])
 
     # TAB 1: 2D Map
@@ -541,11 +541,11 @@ def main():
             if BOUNDS["min_lat"] <= lat <= BOUNDS["max_lat"] and BOUNDS["min_lon"] <= lng <= BOUNDS["max_lon"]:
                 if wh_method == "Click Map" and st.session_state.selecting_mode == "warehouse":
                     st.session_state.warehouse = (lat, lng)
-                    st.toast(f"🏭 Warehouse set: ({lat:.6f}, {lng:.6f})")
+                    st.toast(f"Warehouse set: ({lat:.6f}, {lng:.6f})")
                 elif drop_method == "Click Map":
                     st.session_state.clicked_drop_lat = lat
                     st.session_state.clicked_drop_lon = lng
-                    st.toast(f"📦 Drop location captured: ({lat:.6f}, {lng:.6f})")
+                    st.toast(f"Drop location captured: ({lat:.6f}, {lng:.6f})")
 
     # TAB 2: 3D
     with tab_3d:
@@ -568,12 +568,12 @@ def main():
                 legend_items.append(f'<span style="color:{c};">━━ Drone {a["drone_id"]}</span>')
             legend_html = " &nbsp;|&nbsp; ".join(legend_items)
             st.markdown(f'<div style="text-align:center;margin-top:0.5rem;">{legend_html} &nbsp;|&nbsp; '
-                        f'🟢 Warehouse &nbsp;|&nbsp; 🔵 Drops</div>', unsafe_allow_html=True)
+                        f'Warehouse &nbsp;|&nbsp; Drops</div>', unsafe_allow_html=True)
 
     # TAB 3: Assignments
     with tab_assignments:
         if fleet_result and fleet_result.get("status") == "SUCCESS":
-            st.markdown("### 🚁 Drone Assignments")
+            st.markdown("### Drone Assignments")
 
             # Per-drone table
             rows = []
@@ -596,11 +596,11 @@ def main():
             # Unserved drops warning
             s = fleet_result["summary"]
             if s["drops_unserved"] > 0:
-                st.warning(f"⚠️ {s['drops_unserved']} drops could not be served! "
+                st.warning(f"{s['drops_unserved']} drops could not be served! "
                           f"Add more drones or increase capacity.")
 
             # Cost matrix
-            st.markdown("### 📊 Cost Matrix (A* Safe Distances in km)")
+            st.markdown("### Cost Matrix (A* Safe Distances in km)")
             cm = fleet_result.get("cost_matrix", [])
             if cm:
                 n = len(cm)
@@ -610,9 +610,9 @@ def main():
 
         else:
             if fleet_result:
-                st.error(f"❌ {fleet_result.get('error', 'Unknown error')}")
+                st.error(f"Error: {fleet_result.get('error', 'Unknown error')}")
             else:
-                st.info("👈 Configure warehouse, drops, and drones then click 'Optimize Fleet Routes'")
+                st.info("Configure warehouse, drops, and drones then click 'Optimize Fleet Routes'")
 
 
 if __name__ == "__main__":

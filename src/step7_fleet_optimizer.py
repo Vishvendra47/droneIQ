@@ -160,15 +160,19 @@ def solve_fleet_routing(cost_matrix, demands, num_drones,
     print(f"    Capacity: {drone_capacity_kg} kg per drone")
     print(f"    Max range: {max_range_km:.0f} km ({battery_start_pct}% x {battery_rate_km_per_pct} km/%)")
 
-    # Scale distances to integers (OR-Tools uses integers)
-    SCALE = 1000  # Convert km to meters for more precision
+    # Scale distances to integers since Google OR-Tools routing solver requires 
+    # integer values for its internal calculations. 
+    # Using SCALE = 1000 converts km to meters for sub-meter numerical precision.
+    SCALE = 1000
     int_cost_matrix = (cost_matrix * SCALE).astype(int).tolist()
 
-    # Create routing model
+    # Create routing model index manager and the core solver instance.
+    # Depot index is set to 0 (the warehouse).
     manager = pywrapcp.RoutingIndexManager(n, num_drones, 0)  # 0 = depot
     routing = pywrapcp.RoutingModel(manager)
 
     # ── Distance callback ──
+    # Define cost evaluator (transit distance between nodes) for the solver.
     def distance_callback(from_index, to_index):
         from_node = manager.IndexToNode(from_index)
         to_node = manager.IndexToNode(to_index)
@@ -178,6 +182,8 @@ def solve_fleet_routing(cost_matrix, demands, num_drones,
     routing.SetArcCostEvaluatorOfAllVehicles(transit_callback_index)
 
     # ── Distance constraint (battery range) ──
+    # Add a dimension tracking cumulative path distance for each drone.
+    # Ensures no single drone's route exceeds its maximum battery range.
     max_range_scaled = int(max_range_km * SCALE)
     routing.AddDimension(
         transit_callback_index,
@@ -189,7 +195,7 @@ def solve_fleet_routing(cost_matrix, demands, num_drones,
     distance_dimension = routing.GetDimensionOrDie("Distance")
 
     # ── Capacity constraint ──
-    # Scale demands to integers (grams)
+    # Scale package weight demands to integers (grams) to keep calculations integer-based.
     WEIGHT_SCALE = 1000
     int_demands = [int(d * WEIGHT_SCALE) for d in demands]
 
@@ -207,12 +213,18 @@ def solve_fleet_routing(cost_matrix, demands, num_drones,
     )
 
     # ── Allow dropping visits if infeasible ──
-    # Large penalty for dropping a visit (we want to serve all drops)
+    # If the fleet cannot fulfill all orders within battery/capacity constraints,
+    # allow the solver to omit nodes. A heavy penalty ensures omissions only happen 
+    # as a last resort.
     penalty = 100000 * SCALE
     for node in range(1, n):
         routing.AddDisjunction([manager.NodeToIndex(node)], penalty)
 
     # ── Search parameters ──
+    # Set search heuristics:
+    # 1. First Solution: PATH_CHEAPEST_ARC (greedy starting route)
+    # 2. Improvement: GUIDED_LOCAL_SEARCH (metaheuristic to escape local minima by penalizing frequently used edges)
+    # 3. Timeout: Max 10 seconds computation time
     search_params = pywrapcp.DefaultRoutingSearchParameters()
     search_params.first_solution_strategy = (
         routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
