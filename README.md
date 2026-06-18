@@ -168,13 +168,7 @@ We are open to academic contributions, refactoring suggestions, and general pull
 
 ---
 
-## Authors and Acknowledgment
-
-### Project Team
-* **Vishvendra** 
-* **Aditya Acharya** 
-* **Harphool Singh**
-* **Pradeep Kumar**
+## Acknowledgment
 
 ### References & Literature
 1. Hart, P.E., Nilsson, N.J., Raphael, B. — *A formal basis for the heuristic determination of minimum cost paths.* IEEE, 1968.
@@ -188,9 +182,3 @@ We are open to academic contributions, refactoring suggestions, and general pull
 ## License
 
 This project is licensed under the **MIT License** - see the [LICENSE](LICENSE) file for details.
-
----
-
-## Project Status
-
-This project represents a **completed and stable academic prototype**. While active feature development is currently slowed, the repository is maintained for research reference, educational study, and academic review.
