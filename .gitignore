@@ -12,3 +12,4 @@ hf_deploy/
 .DS_Store
 .AppleDouble
 .LSOverride
+.devcontainer/
